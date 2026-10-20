@@ -8,8 +8,15 @@
 - Eigene Widgets eines Benutzers werden beim Übernehmen des Dashboards durch das Plugin in den User-Preferences (`diffbaseWidgets`) gesichert und beim Ausblenden der Plugin-Widgets wiederhergestellt
 - „Feedback geben“-Button am rechten Rand aller CP-Seiten (nur Nicht-Admins): lädt Marker.io erst beim Klick und öffnet direkt die Erfassung. Danach ersetzt der Marker.io-Button den eigenen Button bis zum nächsten Seitenaufruf. E-Mail und voller Name des Craft-Benutzers werden als Reporter vorausgefüllt (`Marker.setReporter()`) — ohne Namen wird der Systemname verwendet
 - Einstellung „Feedback-Button ausblenden“ (`disableFeedback`) auf der Plugin-Seite: blendet den Button für alle Benutzer aus, Marker.io wird dann nie geladen. Unabhängig von „Dashboard-Widgets ausblenden“
+- Server-Info der API enthält den Hosting-Benutzer (`hosting_user`), ermittelt aus dem Webroot-Pfad `/home/<USERNAME>/public_html/…` — `null`, wenn der Pfad nicht passt
+- Server-Info der API enthält den Craft-Root (`craft_root`, Alias `@root`) und den Webroot (`web_root`, Alias `@webroot`)
+- Server-Info der API enthält die Domain (`domain`) der Primary-Site, ermittelt aus deren Base-URL
+- Server-Info der API enthält den Domain-Handle (`domain_handle`): Domain in Kleinbuchstaben ohne `www.`, TLD, Punkte und Bindestriche (z. B. `gbk-law.ch` → `gbklaw`)
+
+- Endpoint `actions/diffbase/update/craft-update` (API-Key via `key`-Parameter oder `X-API-Key`-Header): führt `php craft update all --backup --migrate --with-expired` synchron aus und antwortet mit `success`, `exit_code` und der Ausgabe (letzte 20 KB). Ein Lock verhindert parallele Updates auf demselben System (Antwort `409`), ein fehlgeschlagenes Update liefert `500`. Das zentrale Monitoring kann damit die Updates über seine Queue nacheinander anstoßen
 
 ### Changed
+- Das zentrale Monitoring läuft unter `smart.diff.ch` statt `flow.diff.ch`: `Access-Control-Allow-Origin` der Update-Endpoints (`composer-update`, `craft-update`) und der Hinweis im README wurden angepasst
 - Marker.io wird nicht mehr bei jedem CP-Aufruf geladen, sondern erst beim Klick auf den „Feedback geben“-Button
 
 ### Fixed

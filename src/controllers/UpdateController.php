@@ -11,12 +11,12 @@ use yii\web\Response;
 
 class UpdateController extends Controller
 {
-    protected array|bool|int $allowAnonymous = ['composer-update'];
+    protected array|bool|int $allowAnonymous = ['composer-update', 'craft-update'];
     public $enableCsrfValidation = false;
 
     public function actionComposerUpdate(): Response
     {
-        Craft::$app->getResponse()->getHeaders()->set('Access-Control-Allow-Origin', 'https://flow.diff.ch');
+        Craft::$app->getResponse()->getHeaders()->set('Access-Control-Allow-Origin', 'https://smart.diff.ch');
 
         $plugin = Craft::$app->getPlugins()->getPlugin('diffbase');
         $settings = $plugin->getSettings();
@@ -77,6 +77,99 @@ class UpdateController extends Controller
             'success' => $success,
             'output' => $output,
             'timestamp' => date('Y-m-d H:i:s')
+        ]);
+    }
+
+    /**
+     * Runs `php craft update all --backup --migrate --with-expired` and waits for it to finish.
+     *
+     * The caller (central monitoring) is expected to queue its requests, so the update runs
+     * synchronously and the response carries the result.
+     */
+    public function actionCraftUpdate(): Response
+    {
+        Craft::$app->getResponse()->getHeaders()->set('Access-Control-Allow-Origin', 'https://smart.diff.ch');
+
+        $plugin = Craft::$app->getPlugins()->getPlugin('diffbase');
+        $settings = $plugin->getSettings();
+
+        $providedKey = Craft::$app->getRequest()->getParam('key') ??
+            Craft::$app->getRequest()->getHeaders()->get('X-API-Key');
+
+        if (!$settings->apiKey || !is_string($providedKey) || !hash_equals($settings->apiKey, $providedKey)) {
+            Craft::$app->getResponse()->setStatusCode(401);
+            return $this->asJson(['error' => 'Invalid API key']);
+        }
+
+        if (!function_exists('proc_open')) {
+            return $this->craftUpdateResponse(false, 'proc_open() ist auf diesem Server deaktiviert. Craft-Update kann nicht ausgeführt werden.');
+        }
+
+        // The update must survive a dropped connection (e.g. a monitoring timeout).
+        ignore_user_abort(true);
+        set_time_limit(0);
+
+        $mutex = Craft::$app->getMutex();
+        $lockName = 'diffbase-craft-update';
+
+        if (!$mutex->acquire($lockName)) {
+            Craft::$app->getResponse()->setStatusCode(409);
+            return $this->asJson(['error' => 'An update is already running']);
+        }
+
+        try {
+            // PHP_BINARY points to php-fpm/php-cgi under the web SAPI, so the CLI binary is looked up.
+            $phpBinary = (new ExecutableFinder())->find('php', null, $this->composerSearchDirs());
+
+            if (!$phpBinary) {
+                return $this->craftUpdateResponse(false, 'php-Binary konnte nicht gefunden werden (weder im PATH noch an gängigen Standardorten).');
+            }
+
+            $home = $this->resolveHome();
+            $env = $home ? ['HOME' => $home, 'COMPOSER_HOME' => $home . '/.composer'] : null;
+
+            $process = new Process(
+                [
+                    $phpBinary,
+                    '-d', 'memory_limit=-1',
+                    CRAFT_BASE_PATH . '/craft',
+                    'update', 'all',
+                    '--backup', '--migrate', '--with-expired'
+                ],
+                CRAFT_BASE_PATH,
+                $env,
+                null,
+                3600
+            );
+            $process->run();
+
+            return $this->craftUpdateResponse(
+                $process->isSuccessful(),
+                $process->getOutput() . $process->getErrorOutput(),
+                $process->getExitCode()
+            );
+        } catch (Throwable $e) {
+            Craft::error('Craft update failed: ' . $e->getMessage(), __METHOD__);
+            return $this->craftUpdateResponse(false, 'Process-Ausführung fehlgeschlagen: ' . $e->getMessage());
+        } finally {
+            $mutex->release($lockName);
+        }
+    }
+
+    /**
+     * Builds the JSON response of the Craft update, with the output limited to its last 20 KB.
+     */
+    private function craftUpdateResponse(bool $success, string $output, ?int $exitCode = null): Response
+    {
+        if (!$success) {
+            Craft::$app->getResponse()->setStatusCode(500);
+        }
+
+        return $this->asJson([
+            'success' => $success,
+            'exit_code' => $exitCode,
+            'output' => mb_substr($output, -20000),
+            'timestamp' => date('Y-m-d H:i:s'),
         ]);
     }
 

@@ -8,7 +8,7 @@ composer require "digitaldiff/diffbase" -w && php craft plugin/install diffbase
 
 - Go to plugin settings and generate a API key
 - Test the API Key by going to ```yourdomain.com/api/info?key=```
-- Copy the API key to flow.diff.ch/admin and make a new entry with the API key and the site url 
+- Copy the API key to smart.diff.ch/admin and make a new entry with the API key and the site url 
 
 ## Compatibility
 Only works/tested with Craft CMS 5.x

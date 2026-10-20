@@ -150,9 +150,67 @@ class ApiController extends Controller
             'software' => $_SERVER['SERVER_SOFTWARE'] ?? 'unknown',
             'os' => PHP_OS,
             'hostname' => gethostname(),
+            'webroot' => $_SERVER['DOCUMENT_ROOT'] ?? 'unknown',
             'disk_free_space' => $this->formatBytes(disk_free_space('.')),
             'disk_total_space' => $this->formatBytes(disk_total_space('.')),
+            'hosting_user' => $this->getHostingUser(),
+            'craft_root' => Craft::getAlias('@root'),
+            'web_root' => Craft::getAlias('@webroot'),
+            'domain' => $this->getPrimaryDomain(),
+            'domain_handle' => $this->getDomainHandle($this->getPrimaryDomain()),
         ];
+    }
+
+    /**
+     * Turns a domain into a lowercase handle without "www.", TLD, dots and hyphens,
+     * e.g. "www.gbk-law.ch" becomes "gbklaw".
+     */
+    private function getDomainHandle(?string $domain): ?string
+    {
+        if ($domain === null) {
+            return null;
+        }
+
+        $domain = strtolower(preg_replace('/^www\./i', '', $domain));
+        $labels = explode('.', $domain);
+
+        if (count($labels) > 1) {
+            array_pop($labels);
+        }
+
+        $handle = preg_replace('/[^a-z0-9]/', '', implode('', $labels));
+
+        return $handle !== '' ? $handle : null;
+    }
+
+    /**
+     * Returns the host of the primary site's base URL, e.g. "diff.ch".
+     */
+    private function getPrimaryDomain(): ?string
+    {
+        $baseUrl = Craft::$app->getSites()->getPrimarySite()->getBaseUrl();
+
+        if ($baseUrl === null) {
+            return null;
+        }
+
+        $host = parse_url($baseUrl, PHP_URL_HOST);
+
+        return is_string($host) ? $host : null;
+    }
+
+    /**
+     * Extracts the hosting account name from a webroot like /home/<username>/public_html/...
+     */
+    private function getHostingUser(): ?string
+    {
+        $webroot = Craft::getAlias('@webroot');
+
+        if (is_string($webroot) && preg_match('#^/home/([^/]+)/public_html(?:/|$)#', $webroot, $matches)) {
+            return $matches[1];
+        }
+
+        return null;
     }
 
     private function getDatabaseInfo(): array

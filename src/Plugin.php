@@ -113,6 +113,7 @@ class Plugin extends BasePlugin
                 $event->rules['api/info'] = 'diffbase/api/info'; // API Endpoint for general info
                 // $event->rules['diffbase/support/send-email'] = 'diffbase/support/send-email'; // Support E-Mail
                 $event->rules['actions/diffbase/update/composer-update'] = 'diffbase/update/composer-update'; // Composer Update Action
+                $event->rules['actions/diffbase/update/craft-update'] = 'diffbase/update/craft-update'; // Craft Update Action
             }
         );
 
