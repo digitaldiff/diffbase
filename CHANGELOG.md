@@ -20,6 +20,7 @@
 - Marker.io wird nicht mehr bei jedem CP-Aufruf geladen, sondern erst beim Klick auf den „Feedback geben“-Button
 
 ### Fixed
+- Kritische Updates wurden in der API nur erkannt, wenn das neueste Release als kritisch markiert war. Folgte auf ein kritisches Release ein normales (z. B. SEOmatic 5.1.23 kritisch, 5.1.24 normal), stand `critical_update` auf `false`. Jetzt werden alle offenen Releases geprüft (`Update::getHasCritical()`), auch in `summary.critical_updates_available`. Neu gibt es zusätzlich `critical_versions` mit den Versionen der kritischen Releases
 - Speichern einer Einstellung auf der Plugin-Seite verwarf die übrigen Einstellungen (u. a. wurde dadurch ein neuer API-Key generiert) — es werden nun immer alle Einstellungen gespeichert
 - Formulare auf der Plugin-Seite leiteten nach dem Speichern auf `/admin/_diffbase` (404) statt auf `/admin/diffbase` weiter
 - Composer-Update schlug mit „The HOME or COMPOSER_HOME environment variable must be set“ fehl, weil dem `Process` für den `composer update`-Aufruf keine Umgebungsvariablen übergeben wurden — `HOME`/`COMPOSER_HOME` werden nun (wie bereits bei der Binary-Suche) über `posix_getpwuid()` aufgelöst und an den Prozess weitergereicht

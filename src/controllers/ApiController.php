@@ -480,7 +480,8 @@ class ApiController extends Controller
             'current_version' => Craft::$app->getVersion(),
             'latest_version' => $latestRelease->version ?? null,
             'latest_release_date' => $latestRelease->date ?? null,
-            'critical_update' => $latestRelease->critical ?? false,
+            'critical_update' => $cmsUpdate->getHasCritical(),
+            'critical_versions' => $this->getCriticalVersions($cmsUpdate),
             'status' => $cmsUpdate->status ?? 'unknown',
             'package_name' => $cmsUpdate->packageName ?? 'craftcms/cms',
             'php_constraint' => $cmsUpdate->phpConstraint ?? null,
@@ -505,7 +506,8 @@ class ApiController extends Controller
                 'update_available' => $hasUpdates,
                 'latest_version' => $latestRelease->version ?? null,
                 'latest_release_date' => $latestRelease->date ?? null,
-                'critical_update' => $latestRelease->critical ?? false,
+                'critical_update' => $pluginUpdate->getHasCritical(),
+                'critical_versions' => $this->getCriticalVersions($pluginUpdate),
                 'status' => $pluginUpdate->status ?? 'unknown',
                 'package_name' => $pluginUpdate->packageName ?? null,
                 'php_constraint' => $pluginUpdate->phpConstraint ?? null,
@@ -518,6 +520,21 @@ class ApiController extends Controller
         return $processedPlugins;
     }
 
+    /**
+     * Returns the versions of all pending releases flagged as critical,
+     * not just the latest one (a critical release can be followed by a non-critical one).
+     */
+    private function getCriticalVersions(\craft\models\Update $update): array
+    {
+        $versions = [];
+        foreach ($update->releases as $release) {
+            if ($release->critical) {
+                $versions[] = $release->version;
+            }
+        }
+        return $versions;
+    }
+
     private function getUpdatesSummary($rawUpdates): array
     {
         $craftHasUpdates = false;
@@ -527,7 +544,7 @@ class ApiController extends Controller
         // Craft Updates prüfen
         if (isset($rawUpdates->cms) && !empty($rawUpdates->cms->releases)) {
             $craftHasUpdates = true;
-            if (isset($rawUpdates->cms->releases[0]->critical) && $rawUpdates->cms->releases[0]->critical) {
+            if ($rawUpdates->cms instanceof \craft\models\Update && $rawUpdates->cms->getHasCritical()) {
                 $criticalUpdates++;
             }
         }
@@ -537,7 +554,7 @@ class ApiController extends Controller
             if (!empty($pluginUpdate->releases)) {
                 $pluginUpdatesCount++;
 
-                if (isset($pluginUpdate->releases[0]->critical) && $pluginUpdate->releases[0]->critical) {
+                if ($pluginUpdate instanceof \craft\models\Update && $pluginUpdate->getHasCritical()) {
                     $criticalUpdates++;
                 }
             }
