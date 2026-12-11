@@ -3,7 +3,7 @@
 ## [Unreleased]
 
 ### Added
-- Einstellung „Dashboard-Widgets ausblenden“ (`disableWidgets`) auf der Plugin-Seite: das Plugin setzt seine Widgets nicht mehr aufs Dashboard und entfernt die bereits gesetzten bei jedem Benutzer beim nächsten CP-Aufruf — gilt für alle Benutzer
+- Einstellung „Dashboard-Widgets ausblenden“ (`disableWidgets`) auf der Plugin-Seite: das Plugin setzt seine Widgets nicht mehr aufs Dashboard und entfernt die bereits gesetzten bei jedem Benutzer beim nächsten Aufruf des Dashboards — gilt für alle Benutzer
 - Widgets merken sich, ob sie vom Plugin oder vom Benutzer hinzugefügt wurden (`addedByPlugin`, via `AddedByPluginTrait`) — selbst hinzugefügte diff.-Widgets bleiben beim Ausblenden erhalten. Widgets aus älteren Versionen (ohne Flag) gelten als vom Plugin gesetzt
 - Eigene Widgets eines Benutzers werden beim Übernehmen des Dashboards durch das Plugin in den User-Preferences (`diffbaseWidgets`) gesichert und beim Ausblenden der Plugin-Widgets wiederhergestellt
 - „Feedback geben“-Button am rechten Rand aller CP-Seiten (nur Nicht-Admins): lädt Marker.io erst beim Klick und öffnet direkt die Erfassung. Danach ersetzt der Marker.io-Button den eigenen Button bis zum nächsten Seitenaufruf. E-Mail und voller Name des Craft-Benutzers werden als Reporter vorausgefüllt (`Marker.setReporter()`) — ohne Namen wird der Systemname verwendet
@@ -18,8 +18,11 @@
 ### Changed
 - Das zentrale Monitoring läuft unter `smart.diff.ch` statt `flow.diff.ch`: `Access-Control-Allow-Origin` der Update-Endpoints (`composer-update`, `craft-update`) und der Hinweis im README wurden angepasst
 - Marker.io wird nicht mehr bei jedem CP-Aufruf geladen, sondern erst beim Klick auf den „Feedback geben“-Button
+- Dashboard-Widgets werden nur noch beim Aufruf des Dashboards gesetzt (vor `DashboardController::actionIndex()`) und nur, wenn sie fehlen, fremde Widgets dazugekommen sind oder sich das Layout geändert hat. Bisher wurden bei jedem CP-Request – auch AJAX wie das Session-Polling alle 60 s – alle Widgets gelöscht und 10 neu angelegt (rund 20 Schreibzugriffe auf `widgets` pro Request). Die Layout-Version steht in der User-Preference `diffbaseWidgetsVersion`; bei Änderungen am Layout `WIDGET_VERSION` erhöhen
 
 ### Fixed
+- Jeder CP-Request schrieb die Warnung „Element query executed before Craft is fully initialized“ samt Stacktrace ins Log (auf Live-Systemen über 1'000 Einträge pro Tag), weil `Plugin::init()` den eingeloggten Benutzer abfragte. Widgets und Feedback-Button prüfen den Benutzer nun erst, wenn Craft initialisiert ist
+- Auf der Login-Seite wird nicht mehr „Attempted to add widgets to the dashboard without a logged-in user.“ geloggt
 - Kritische Updates wurden in der API nur erkannt, wenn das neueste Release als kritisch markiert war. Folgte auf ein kritisches Release ein normales (z. B. SEOmatic 5.1.23 kritisch, 5.1.24 normal), stand `critical_update` auf `false`. Jetzt werden alle offenen Releases geprüft (`Update::getHasCritical()`), auch in `summary.critical_updates_available`. Neu gibt es zusätzlich `critical_versions` mit den Versionen der kritischen Releases
 - Speichern einer Einstellung auf der Plugin-Seite verwarf die übrigen Einstellungen (u. a. wurde dadurch ein neuer API-Key generiert) — es werden nun immer alle Einstellungen gespeichert
 - Formulare auf der Plugin-Seite leiteten nach dem Speichern auf `/admin/_diffbase` (404) statt auf `/admin/diffbase` weiter

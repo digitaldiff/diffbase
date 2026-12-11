@@ -5,6 +5,7 @@ namespace digitaldiff\diffbase;
 use Craft;
 use craft\base\Plugin as BasePlugin;
 use craft\base\WidgetInterface;
+use craft\controllers\DashboardController;
 use craft\events\RegisterComponentTypesEvent;
 use craft\services\Dashboard;
 use craft\web\UrlManager;
@@ -23,6 +24,8 @@ use Throwable;
 use Twig\Error\LoaderError;
 use Twig\Error\RuntimeError;
 use Twig\Error\SyntaxError;
+use yii\base\ActionEvent;
+use yii\base\Controller;
 use yii\base\Event;
 use digitaldiff\diffbase\models\Settings;
 use digitaldiff\diffbase\services\ApiService;
@@ -68,6 +71,17 @@ class Plugin extends BasePlugin
      * plugin's widgets replace them on the dashboard.
      */
     private const WIDGET_BACKUP_PREFERENCE = 'diffbaseWidgets';
+
+    /**
+     * @var string User preference holding the layout version the plugin's widgets were set up with.
+     */
+    private const WIDGET_VERSION_PREFERENCE = 'diffbaseWidgetsVersion';
+
+    /**
+     * @var int Version of the widget layout (see `_widgetLayout()`). Raise it whenever the layout
+     * changes, so every dashboard gets rebuilt on its next visit.
+     */
+    private const WIDGET_VERSION = 1;
 
     /**
      * Configures the plugin's components.
@@ -152,28 +166,106 @@ class Plugin extends BasePlugin
             }
         );
 
-        // Add the widget to the dashboard, unless disabled in the plugin view
-        if (Craft::$app->getRequest()->isCpRequest && !$this->getSettings()->disableWidgets) {
-            $this->_addWidgetsToDashboard();
-            $view = Craft::$app->getView();
-
-            $view->registerCss(<<<CSS
-            #newwidgetmenubtn,
-            #widgetManagerBtn {
-                display: none;
+        // Dashboard widgets: only synced when the dashboard page itself is opened. Not in init(),
+        // where Craft isn't fully initialized yet, and not on every CP request (AJAX polling etc.)
+        Event::on(
+            DashboardController::class,
+            Controller::EVENT_BEFORE_ACTION,
+            function (ActionEvent $event) {
+                if ($event->action->id === 'index') {
+                    $this->_syncDashboard();
+                }
             }
-            CSS);
-        } elseif (Craft::$app->getRequest()->isCpRequest) {
-            // Widgets disabled: clear the ones added before and restore the user's own widgets,
-            // for each user on their next CP request
-            $this->_removeWidgetsFromDashboard();
-        }
+        );
 
         // Feedback button (Marker.io) for non-admins, independent of the widgets, unless disabled in the plugin view
-        $user = Craft::$app->getUser();
-        if (Craft::$app->getRequest()->isCpRequest && !$this->getSettings()->disableFeedback && $user->getIdentity() && !$user->getIsAdmin()) {
+        if (Craft::$app->getRequest()->getIsCpRequest() && !$this->getSettings()->disableFeedback) {
             $this->_registerMarkerIo();
         }
+    }
+
+    /**
+     * Brings the current user's dashboard in line with the "disableWidgets" setting: sets up the
+     * plugin's widgets if they're missing or outdated, or removes them and restores the user's own.
+     *
+     * Runs before DashboardController::actionIndex() only, so other CP pages and AJAX requests
+     * don't touch the widgets.
+     *
+     * @throws Throwable
+     */
+    private function _syncDashboard(): void
+    {
+        // The event fires before Craft enforces the login
+        if (Craft::$app->getUser()->getIsGuest()) {
+            return;
+        }
+
+        if ($this->getSettings()->disableWidgets) {
+            $this->_removeWidgetsFromDashboard();
+            return;
+        }
+
+        if (!$this->_dashboardIsUpToDate()) {
+            $this->_addWidgetsToDashboard();
+        }
+
+        // Users can't add or rearrange widgets while the plugin manages the dashboard
+        Craft::$app->getView()->registerCss(<<<CSS
+        #newwidgetmenubtn,
+        #widgetManagerBtn {
+            display: none;
+        }
+        CSS);
+    }
+
+    /**
+     * Returns the widgets the plugin puts on the dashboard, in order. Used both to set them up and
+     * to check whether a dashboard is up to date.
+     *
+     * @return array<array{type: class-string<WidgetInterface>, colspan: int|null, config: array}>
+     */
+    private function _widgetLayout(): array
+    {
+        $layout = [
+            ['type' => MessageWidget::class, 'colspan' => 2, 'config' => []],
+            ['type' => ContactWidget::class, 'colspan' => null, 'config' => []],
+        ];
+
+        for ($i = 0; $i < 8; $i++) {
+            $layout[] = ['type' => TechWidget::class, 'colspan' => 1, 'config' => ['offset' => $i]];
+        }
+
+        return $layout;
+    }
+
+    /**
+     * Returns whether the current user's dashboard holds exactly the plugin's widgets, set up by
+     * the current layout version. Anything else (missing or foreign widgets, older layout) means
+     * it has to be rebuilt.
+     */
+    private function _dashboardIsUpToDate(): bool
+    {
+        $user = Craft::$app->getUser()->getIdentity();
+
+        // First visit: Craft would add its default widgets, so there's nothing to keep
+        if (!$user->hasDashboard || $user->getPreference(self::WIDGET_VERSION_PREFERENCE) !== self::WIDGET_VERSION) {
+            return false;
+        }
+
+        $widgets = Craft::$app->getDashboard()->getAllWidgets();
+        $layout = $this->_widgetLayout();
+
+        if (count($widgets) !== count($layout)) {
+            return false;
+        }
+
+        foreach (array_values($widgets) as $i => $widget) {
+            if (get_class($widget) !== $layout[$i]['type'] || !$this->_isPluginWidget($widget)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -189,8 +281,15 @@ class Plugin extends BasePlugin
             View::class,
             View::EVENT_BEFORE_RENDER_PAGE_TEMPLATE,
             function () {
+                // Checked here rather than in init(), where Craft isn't fully initialized yet.
+                // Not shown on the login page, nor to admins.
+                $webUser = Craft::$app->getUser();
+                if ($webUser->getIsGuest() || $webUser->getIsAdmin()) {
+                    return;
+                }
+
                 $view = Craft::$app->getView();
-                $user = Craft::$app->getUser()->getIdentity();
+                $user = $webUser->getIdentity();
 
                 // Prefills the reporter in the Marker.io form with the current Craft user. Without a
                 // full name the system name is used, as Marker.io offers no way to enter it.
@@ -258,12 +357,7 @@ class Plugin extends BasePlugin
     private function _addWidgetsToDashboard(): void
     {
 
-        // Ensure a user is logged in before proceeding
         $user = Craft::$app->getUser()->getIdentity();
-        if (!$user) {
-            Craft::warning('Attempted to add widgets to the dashboard without a logged-in user.', __METHOD__);
-            return;
-        }
 
         $dashboardService = Craft::$app->getDashboard();
 
@@ -294,33 +388,20 @@ class Plugin extends BasePlugin
 
         // Add the widgets, marked with `addedByPlugin` so they can be told apart from
         // widgets a user adds (see AddedByPluginTrait)
-
-        // Add the Messages Widget
-        $messageWidget = new MessageWidget(['addedByPlugin' => true]);
-        $dashboardService->saveWidget($messageWidget);
-        $dashboardService->changeWidgetColspan($messageWidget->id, 2);
-
-        // Add the Contact Widget
-        $contactWidget = new ContactWidget(['addedByPlugin' => true]);
-        $dashboardService->saveWidget($contactWidget);
-
-        // Add the News Widget
-/*        $newsWidget = new NewsWidget(['addedByPlugin' => true]);
-        $dashboardService->saveWidget($newsWidget);*/
-
-/*        // Add the Support Widget
-        $supportWidget = new SupportWidget(['addedByPlugin' => true]);
-        $dashboardService->saveWidget($supportWidget);
-        $dashboardService->changeWidgetColspan($supportWidget->id, 1);*/
-
-
-        for ($i = 0; $i < 8; $i++) {
-            $techWidget = new TechWidget(['addedByPlugin' => true]);
-            $techWidget->offset = $i;
-            $dashboardService->saveWidget($techWidget);
-            $dashboardService->changeWidgetColspan($techWidget->id, 1);
+        foreach ($this->_widgetLayout() as $item) {
+            $widget = new $item['type'](['addedByPlugin' => true] + $item['config']);
+            if (!$dashboardService->saveWidget($widget)) {
+                Craft::error('Could not save the ' . $item['type'] . ' widget: ' . Json::encode($widget->getErrors()), __METHOD__);
+                continue;
+            }
+            if ($item['colspan']) {
+                $dashboardService->changeWidgetColspan($widget->id, $item['colspan']);
+            }
         }
 
+        Craft::$app->getUsers()->saveUserPreferences($user, [
+            self::WIDGET_VERSION_PREFERENCE => self::WIDGET_VERSION,
+        ]);
     }
 
     /**
@@ -331,13 +412,13 @@ class Plugin extends BasePlugin
      */
     private function _removeWidgetsFromDashboard(): void
     {
-        // The dashboard service needs a logged-in user (not the case on the CP login page)
         $user = Craft::$app->getUser()->getIdentity();
-        if (!$user) {
-            return;
-        }
-
         $dashboardService = Craft::$app->getDashboard();
+
+        // Clear the layout version, so the widgets get set up again once they're enabled
+        if ($user->getPreference(self::WIDGET_VERSION_PREFERENCE) !== null) {
+            Craft::$app->getUsers()->saveUserPreferences($user, [self::WIDGET_VERSION_PREFERENCE => null]);
+        }
 
         foreach ($dashboardService->getAllWidgets() as $widget) {
             if ($this->_isPluginWidget($widget)) {
