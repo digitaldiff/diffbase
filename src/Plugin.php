@@ -128,6 +128,7 @@ class Plugin extends BasePlugin
                 // $event->rules['diffbase/support/send-email'] = 'diffbase/support/send-email'; // Support E-Mail
                 $event->rules['actions/diffbase/update/composer-update'] = 'diffbase/update/composer-update'; // Composer Update Action
                 $event->rules['actions/diffbase/update/craft-update'] = 'diffbase/update/craft-update'; // Craft Update Action
+                $event->rules['actions/diffbase/update/queue-run'] = 'diffbase/update/queue-run'; // Queue Run Action
             }
         );
 

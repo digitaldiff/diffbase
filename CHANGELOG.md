@@ -14,6 +14,7 @@
 - Server-Info der API enthält den Domain-Handle (`domain_handle`): Domain in Kleinbuchstaben ohne `www.`, TLD, Punkte und Bindestriche (z. B. `gbk-law.ch` → `gbklaw`)
 
 - Endpoint `actions/diffbase/update/craft-update` (API-Key via `key`-Parameter oder `X-API-Key`-Header): führt `php craft update all --backup --migrate --with-expired` synchron aus und antwortet mit `success`, `exit_code` und der Ausgabe (letzte 20 KB). Ein Lock verhindert parallele Updates auf demselben System (Antwort `409`), ein fehlgeschlagenes Update liefert `500`. Das zentrale Monitoring kann damit die Updates über seine Queue nacheinander anstoßen
+- Endpoint `actions/diffbase/update/queue-run` (API-Key via `key`-Parameter oder `X-API-Key`-Header): führt `php craft queue/run` synchron aus, damit das zentrale Monitoring die Queues aller Installationen nacheinander abarbeiten kann statt per gleichzeitigem Cron. Antwortet sofort, wenn keine Jobs warten, mit `409`, wenn die Queue bereits läuft, und stoppt den Runner nach `timeout` Sekunden (Standard 600). Die Antwort enthält die Anzahl wartender, reservierter und fehlgeschlagener Jobs vorher und nachher sowie die Ausgabe der Jobs
 
 ### Changed
 - Das zentrale Monitoring läuft unter `smart.diff.ch` statt `flow.diff.ch`: `Access-Control-Allow-Origin` der Update-Endpoints (`composer-update`, `craft-update`) und der Hinweis im README wurden angepasst
